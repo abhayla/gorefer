@@ -1,0 +1,169 @@
+# GoRefer production deploy / rollback from GitHub Actions (owner-approved 2026-12-09).
+#
+# Runs the SAME scripts/deploy.sh / scripts/rollback.sh the owner PC used to run, over SSH
+# from a GitHub runner, so a Claude cloud session (or anyone with write access) can trigger
+# a deploy with:  gh workflow run deploy.yml -f action=deploy -f sha=<full or short sha>
+#
+# Guards (all enforced here, not by convention):
+#   - manual trigger only (workflow_dispatch), and only from main
+#   - the commit must already be on origin/main
+#   - the 21:00-23:30 IST window, unless `outside_window=true` (owner-approved exception)
+#   - no failed check run on the commit
+#   - one deploy at a time (concurrency group)
+#   - DEPLOYED_SHA is read back from the box and must equal the requested commit
+#   - deploy.sh itself: hash-verify, pre-flip health probe, auto-rollback on a bad flip
+#
+# Secrets (repo Settings > Secrets and variables > Actions; see docs/deploy/CLOUD-DEPLOY.md):
+#   DEPLOY_SSH_KEY        private key of a dedicated deploy key pair (authorized on the box)
+#   DEPLOY_SSH_HOSTNAME   the production host (kept out of this public repo)
+#   DEPLOY_KNOWN_HOSTS    the box's host key line(s), so the runner pins the server identity
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = ship <sha>; rollback = flip back to the previous release"
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      sha:
+        description: "Commit to deploy (default: current main). Ignored for rollback."
+        required: false
+        default: ""
+      outside_window:
+        description: "Owner-approved exception to the 21:00-23:30 IST window"
+        type: boolean
+        default: false
+      allow_upgrade:
+        description: "Allow installed package versions to change (DEPLOY_ALLOW_UPGRADE=1)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: gorefer-prod-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Only from main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Deploys run only from main (got ${GITHUB_REF}). Use: gh workflow run deploy.yml --ref main"
+            exit 1
+          fi
+
+      - name: Check the IST deploy window
+        env:
+          OUTSIDE: ${{ inputs.outside_window }}
+        run: |
+          now="$(TZ=Asia/Kolkata date +%H%M)"
+          echo "IST time now: $now"
+          if [ "$now" -ge 2100 ] && [ "$now" -le 2330 ]; then
+            echo "Inside the 21:00-23:30 IST window."
+          elif [ "$OUTSIDE" = "true" ]; then
+            echo "::warning::Outside the deploy window; outside_window=true (owner-approved exception)."
+          else
+            echo "::error::Outside the 21:00-23:30 IST window. Re-run in the window, or set outside_window=true with the owner's approval."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Resolve the commit
+        id: rev
+        env:
+          REQ: ${{ inputs.sha }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          if [ "$ACTION" = "rollback" ]; then echo "full=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          full="$(git rev-parse --verify "${REQ:-origin/main}^{commit}")"
+          if ! git merge-base --is-ancestor "$full" origin/main; then
+            echo "::error::$full is not on main. Merge first, then deploy."
+            exit 1
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short "$full")" >> "$GITHUB_OUTPUT"
+          echo "Deploying $full"
+
+      - name: Refuse a commit with failed checks
+        if: inputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.rev.outputs.full }}
+        run: |
+          failed="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.conclusion=="failure" or .conclusion=="timed_out")] | map(.name) | join(", ")')"
+          if [ -n "$failed" ]; then
+            echo "::error::Failed checks on $SHA: $failed"
+            exit 1
+          fi
+          echo "No failed check runs on $SHA."
+
+      - name: Install SSH key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          [ -n "$KEY" ] && [ -n "$KNOWN" ] || { echo "::error::DEPLOY_SSH_KEY / DEPLOY_KNOWN_HOSTS secret missing."; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy
+        if: inputs.action == 'deploy'
+        env:
+          DEPLOY_SSH_HOSTNAME: ${{ secrets.DEPLOY_SSH_HOSTNAME }}
+          DEPLOY_SSH_KEY: /home/runner/.ssh/deploy_key
+          DEPLOY_ALLOW_UPGRADE: ${{ inputs.allow_upgrade && '1' || '0' }}
+          SHA: ${{ steps.rev.outputs.full }}
+        run: |
+          [ -n "$DEPLOY_SSH_HOSTNAME" ] || { echo "::error::DEPLOY_SSH_HOSTNAME secret missing."; exit 1; }
+          # Record the release 'current' points at BEFORE the flip, for the rollback line.
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$DEPLOY_SSH_KEY" -o IdentitiesOnly=yes \
+            "root@${DEPLOY_SSH_HOSTNAME}" 'readlink /var/www/gorefer/current; cat /var/www/gorefer/DEPLOYED_SHA' \
+            | tee /tmp/before.txt
+          scripts/deploy.sh "$SHA"
+
+      - name: Rollback
+        if: inputs.action == 'rollback'
+        env:
+          DEPLOY_SSH_HOSTNAME: ${{ secrets.DEPLOY_SSH_HOSTNAME }}
+          DEPLOY_SSH_KEY: /home/runner/.ssh/deploy_key
+        run: scripts/rollback.sh
+
+      - name: Verify what is live
+        env:
+          DEPLOY_SSH_HOSTNAME: ${{ secrets.DEPLOY_SSH_HOSTNAME }}
+          WANT: ${{ steps.rev.outputs.short }}
+        run: |
+          live="$(ssh -o BatchMode=yes -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "root@${DEPLOY_SSH_HOSTNAME}" 'cat /var/www/gorefer/DEPLOYED_SHA' | tr -d '[:space:]')"
+          code="$(curl -s -o /tmp/health.json -w '%{http_code}' https://gorefer.in/api/health || true)"
+          {
+            echo "### Deploy result"
+            echo "- action: ${{ inputs.action }}"
+            echo "- DEPLOYED_SHA on the box: \`$live\`"
+            echo "- health: HTTP $code"
+            [ -f /tmp/before.txt ] && { echo "- rollback target (previous release / sha):"; sed 's/^/    /' /tmp/before.txt; }
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = "200" ] || { echo "::error::Health probe returned $code"; exit 1; }
+          if [ "${{ inputs.action }}" = "deploy" ] && [ "$live" != "$WANT" ]; then
+            echo "::error::DEPLOYED_SHA is $live, wanted $WANT"; exit 1
+          fi
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
