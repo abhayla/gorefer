@@ -484,6 +484,17 @@ label.
 J11.17). Env feature flags and prod-only settings can't be seen by CI: keep `prod_flags` /
 `prod_settings` true to production.
 
+## 6i. Deploys run from GitHub Actions (owner rule, 2026-12-09)
+
+> *"As long as you can deploy it from this session or any other session without any issues, that should be okay."* — owner
+
+The old rule ("only `scripts/deploy.sh` from the owner's PC") is replaced. Production is deployed
+and rolled back by the **`deploy` workflow** (`.github/workflows/deploy.yml`, how-to and one-time
+secrets in `docs/deploy/CLOUD-DEPLOY.md`), which runs the same `scripts/deploy.sh` / `rollback.sh`.
+Kept unchanged: the 21:00-23:30 IST window (override only with the owner's approval), one deploy a
+day, the owner's go-ahead for each deploy, a rollback line in every report, and read-back of
+`DEPLOYED_SHA`. Running `deploy.sh` from the owner's PC remains a valid fallback.
+
 ## 7. Definition of Done + expectations
 
 Reference `implementation/10-Claude-Code-Implementation-Guide.md` (§3 standards, §6 tests, §7 git, §8 migrations, §9 DoD, §10 demo mode). A mission is **done** only when all hold:
