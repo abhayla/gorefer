@@ -1,4 +1,8 @@
-# CLAUDE.md — GoRefer Operating Manual
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## GoRefer Operating Manual
 
 > **Read this first, before writing any code.** This is the entry point for Claude Code. It is a map + rulebook, **not** a re-spec. For depth, follow the pointers into `docs/` — the spec is authoritative, this file is not.
 >
@@ -109,6 +113,8 @@ python -m pytest tests/test_tenant_scoping_rail.py -q        # rail E-7: every t
 python -m pytest tests/test_link_matrix_rail.py -q           # Link Matrix rail (§6g): the public link surface matches the snapshot (static, ~1 s, no DB)
 python manage.py makemigrations --check --dry-run      # schema drift fails CI
 python scripts/check_public_hygiene.py                 # public-repo rail (§2a): no real mobiles / host addresses / dotenv files
+python scripts/build_findings_registry.py --check      # docs/reviews/FINDINGS.md matches failure-classes/*.json (CI-gated)
+python -m pytest tests/test_frozen_links.py -q         # frozen-link register (§6h): every shared link keeps its outcome
 python -m pytest -q --cov=apps --cov=api --cov=gorefer --cov-fail-under=86   # CI's coverage FLOOR (never lower it to pass a PR)
 
 # Tailwind — compiled and COMMITTED (no CDN runtime). CI fails if app.css is stale.
@@ -119,6 +125,7 @@ npm run watch:css
 python manage.py golive_smoke --referrer EKU497 --mobile 9876543210 [--json]   # full capture loop, honors live flags
 python manage.py set_landing_mode page|direct
 python manage.py recompute_rollups
+python manage.py check_rollup_conversions [--no-heal] [--no-recompute]   # exit 1 if accounts_opened rollup drifts from live Conversions; self-heals unless --no-heal
 python manage.py setup_schedules && python manage.py qcluster   # registers ALL ~10 recurring jobs (rollups, Zoho backfill/reconcile/name-sync, PII retention purge, nonce purges, Wati pending-delivery reconcile, followup sweep + inbound poll)
 python manage.py createcachetable    # once per deploy — DB cache backs the rate limiter
 python manage.py seed_followup_cadence   # idempotent: the 3h→21h FollowupRule cadence + per-step copy
@@ -136,7 +143,9 @@ python manage.py refresh_network_table      # rebuild var/network-ranges.tsv (da
 python manage.py reclassify_datacenter_clicks [--apply]   # history repair: past datacenter-IP clicks -> is_bot=True (dry-run by default)
 ```
 
-CI (`.github/workflows/ci.yml`, Python 3.13, Postgres 16 service): contract-doc drift gate → Tailwind freshness → ruff → `manage.py check` → architecture boundary gate (`scripts/check_architecture.py`, rail E-3) → migration drift → migrate → pytest with an 86% coverage floor. A second workflow, `public-hygiene.yml`, runs `check_public_hygiene.py` + gitleaks.
+CI (`.github/workflows/ci.yml`, Python 3.13, Postgres 16 service): contract-doc drift gate → Tailwind freshness → ruff → `manage.py check` → architecture boundary gate (`scripts/check_architecture.py`, rail E-3) → findings-registry freshness (`build_findings_registry.py --check`) → migration drift → migrate → pytest with an 86% coverage floor. A second workflow, `public-hygiene.yml`, runs `check_public_hygiene.py` + gitleaks; a third runs the frozen-link approval check (§6h).
+
+**Guard-hook gotcha:** the PreToolUse hook `.claude/hooks/guard_frozen_links.py` rejects any Bash command whose text *names* a §6h gate file — even a read-only `grep`, or a heredoc that merely mentions it. Use the Read/Edit tools for files that reference gate paths, and keep gate filenames out of shell commands.
 
 ## 2c. Code map
 
