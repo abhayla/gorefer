@@ -29,7 +29,7 @@ from gorefer import flags as flagmod
 from gorefer.flags import flags, normalize_share_channel
 
 from .landing_mode import LANDING_MODE_DIRECT, resolve_landing_mode
-from .links import matches_program_prefix, referral_path, share_path
+from .links import matches_program_prefix, referral_path, referred_path, share_path
 from .models import ProgramRedirectRule, ReferralIdentity, ReferralProgram
 from .redirect_service import (
     build_continue_redirect,
@@ -42,7 +42,13 @@ from .redirect_service import (
     normalize_link_language,
     record_visit_event,
 )
-from .share_intent_service import handle_share_intent, handle_share_without_id, is_share_channel_served
+from .share_intent_service import (
+    handle_referred_share,
+    handle_referred_without_id,
+    handle_share_intent,
+    handle_share_without_id,
+    is_share_channel_served,
+)
 from .validators import (
     DeletedClientId,
     InvalidClientId,
@@ -550,6 +556,7 @@ def privacy_policy_view(request):
 # ---------------------------------------------------------------------------
 PROMPT_REFERRAL = "referral"
 PROMPT_SHARE = "share"
+PROMPT_REFERRED = "referred"  # /{prefix}/referred/{channel}: same pop-up copy as PROMPT_SHARE
 KITE_ID_PARAM = "kite_id"
 SKIP_PARAM = "skip"
 # Server-side bound on what is ECHOED back into the box after a bad entry. It is NOT the
@@ -573,7 +580,7 @@ def _kite_prompt_copy(tenant_id: int | None, mode: str, channel: str | None = No
         value = resolve(key, tenant_id=tenant_id, default=default)
         return str(value or default).replace("{program_brand}", brand).replace("{channel}", channel_name)
 
-    if mode == PROMPT_SHARE:
+    if mode in (PROMPT_SHARE, PROMPT_REFERRED):
         keys = {
             "title": (prefkeys.KITE_PROMPT_SHARE_TITLE, prefkeys.KITE_PROMPT_SHARE_TITLE_DEFAULT),
             "text": (prefkeys.KITE_PROMPT_SHARE_TEXT, prefkeys.KITE_PROMPT_SHARE_TEXT_DEFAULT),
@@ -645,10 +652,16 @@ def _kite_prompt_response(request, tenant, *, mode: str, channel: str | None = N
         from apps.config.i18n import resolve_lang_or_stored
 
         try:
-            destination = handle_share_without_id(
-                tenant=tenant, channel=channel or "", user_agent=user_agent,
-                lang=resolve_lang_or_stored(request, tenant_id), raw_ip=_client_ip(request),
-            )
+            if mode == PROMPT_REFERRED:
+                destination = handle_referred_without_id(
+                    tenant=tenant, channel=channel or "", user_agent=user_agent,
+                    raw_ip=_client_ip(request),
+                )
+            else:
+                destination = handle_share_without_id(
+                    tenant=tenant, channel=channel or "", user_agent=user_agent,
+                    lang=resolve_lang_or_stored(request, tenant_id), raw_ip=_client_ip(request),
+                )
         except Http404:
             return HttpResponseNotFound()
         except PartnerUnavailable:
@@ -677,6 +690,10 @@ def _kite_prompt_response(request, tenant, *, mode: str, channel: str | None = N
                 reason = vocab.PROMPT_WRONG_PLACEHOLDER if placeholder else vocab.PROMPT_WRONG_SHAPE
             else:
                 record(vocab.KITE_PROMPT_ACTION, action=vocab.PROMPT_ACTION_ENTERED, client_id=normalized)
+                if mode == PROMPT_REFERRED:
+                    return with_cookie(
+                        HttpResponseRedirect(referred_path(channel, normalized, tenant=tenant))
+                    )
                 if mode == PROMPT_SHARE:
                     return with_cookie(HttpResponseRedirect(share_path(channel, normalized, tenant=tenant)))
                 return with_cookie(
@@ -716,6 +733,60 @@ def share_prompt_view(request, channel: str):
     if not is_share_channel_served(channel):
         return share_recovery_view(request, channel=channel)
     return _kite_prompt_response(request, get_current_tenant(request), mode=PROMPT_SHARE, channel=channel)
+
+
+@require_GET
+def referred_intent_redirect(request, channel: str, client_id: str):
+    """GET /{prefix}/referred/{channel}/{client_id} — a referrer sends account-opening steps
+    to someone they already referred (owner 2026-12-09). Same gates as the one-tap share
+    endpoint (flag, rate limit, strict id check -> the Kite ID pop-up); WhatsApp only."""
+    from django.conf import settings
+    from django.http import HttpResponse, HttpResponseNotFound
+
+    try:
+        check_rate("share", client_ip(request),
+                   limit=settings.RATELIMIT_SHARE_MAX, window=settings.RATELIMIT_API_WINDOW)
+    except RateLimited as exc:
+        return HttpResponse(status=429, headers={"Retry-After": str(exc.retry_after)})
+    tenant = get_current_tenant(request)
+    if channel != "wa" or not is_share_channel_served(channel):
+        return HttpResponseNotFound()
+    try:
+        normalized = validate_link_client_id(tenant, client_id)
+    except InvalidClientId:
+        return _kite_prompt_response(request, tenant, mode=PROMPT_REFERRED, channel=channel)
+    try:
+        destination = handle_referred_share(
+            tenant=tenant, channel=channel, client_id=normalized,
+            user_agent=request.META.get("HTTP_USER_AGENT", ""), raw_ip=_client_ip(request),
+        )
+    except Http404:
+        return HttpResponseNotFound()
+    except PartnerUnavailable:
+        return _partner_unavailable(request)
+    return HttpResponseRedirect(destination)
+
+
+@require_GET
+def referred_prompt_view(request, channel: str):
+    """GET /{prefix}/referred/{channel}/ and bare — the Kite ID pop-up (no ID in the link)."""
+    from django.http import HttpResponseNotFound
+
+    if channel != "wa" or not is_share_channel_served(channel):
+        return HttpResponseNotFound()
+    return _kite_prompt_response(request, get_current_tenant(request), mode=PROMPT_REFERRED, channel=channel)
+
+
+@require_GET
+def prefixed_referred_intent_redirect(request, program_prefix: str, channel: str, client_id: str):
+    _require_program_prefix(request, program_prefix)  # 404 before anything is written
+    return referred_intent_redirect(request, channel, client_id)
+
+
+@require_GET
+def prefixed_referred_prompt_view(request, program_prefix: str, channel: str):
+    _require_program_prefix(request, program_prefix)
+    return referred_prompt_view(request, channel)
 
 
 # ---------------------------------------------------------------------------

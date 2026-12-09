@@ -9,6 +9,8 @@ if that mounting changes, change it here too. Used via
 from django.urls import path
 
 from apps.referrals.views import (
+    prefixed_referred_intent_redirect,
+    prefixed_referred_prompt_view,
     prefixed_share_intent_redirect,
     prefixed_share_prompt_view,
     share_intent_redirect,
@@ -30,4 +32,12 @@ urlpatterns += [
          name="share_recovery_slash_prefixed"),
     path("<slug:program_prefix>/share/<channel:channel>", prefixed_share_prompt_view,
          name="share_recovery_bare_prefixed"),
+]
+urlpatterns += [
+    path("<slug:program_prefix>/referred/<channel:channel>/<str:client_id>",
+         prefixed_referred_intent_redirect, name="referred_intent_prefixed"),
+    path("<slug:program_prefix>/referred/<channel:channel>/", prefixed_referred_prompt_view,
+         name="referred_recovery_slash_prefixed"),
+    path("<slug:program_prefix>/referred/<channel:channel>", prefixed_referred_prompt_view,
+         name="referred_recovery_bare_prefixed"),
 ]

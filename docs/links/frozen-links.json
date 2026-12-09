@@ -1305,6 +1305,46 @@
         "kind": "page",
         "page": "accounts/records.html"
       }
+    },
+    {
+      "path": "/zerodha/referred/wa/AB1234",
+      "ua": "human",
+      "expect": {
+        "kind": "share",
+        "target": "wa.me",
+        "gorefer_links": [
+          "/d/pifs",
+          "/zerodha/r/wa/AB1234/continue"
+        ]
+      }
+    },
+    {
+      "path": "/zerodha/referred/wa/AB1234",
+      "ua": "bot",
+      "expect": {
+        "kind": "share",
+        "target": "wa.me",
+        "gorefer_links": [
+          "/d/pifs",
+          "/zerodha/r/wa/AB1234/continue"
+        ]
+      }
+    },
+    {
+      "path": "/zerodha/referred/wa",
+      "ua": "human",
+      "expect": {
+        "kind": "page",
+        "page": "kite_prompt.html#referred"
+      }
+    },
+    {
+      "path": "/zerodha/referred/wa/",
+      "ua": "human",
+      "expect": {
+        "kind": "page",
+        "page": "kite_prompt.html#referred"
+      }
     }
   ]
 }

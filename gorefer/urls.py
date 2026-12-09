@@ -39,6 +39,8 @@ from apps.referrals.views import (
     prefixed_referral_continue,
     prefixed_referral_prompt_view,
     prefixed_referral_redirect,
+    prefixed_referred_intent_redirect,
+    prefixed_referred_prompt_view,
     prefixed_share_intent_redirect,
     prefixed_share_prompt_view,
     privacy_policy_view,
@@ -218,4 +220,11 @@ if getattr(settings, "FEATURE_FLAGS", {}).get("ENABLE_SHARE_INTENT", False):
              name="share_recovery_slash_prefixed"),
         path("<slug:program_prefix>/share/<channel:channel>", prefixed_share_prompt_view,
              name="share_recovery_bare_prefixed"),
+        # Referred-person WhatsApp link (owner 2026-12-09). Prefixed only; same flag gate.
+        path("<slug:program_prefix>/referred/<channel:channel>/<str:client_id>",
+             prefixed_referred_intent_redirect, name="referred_intent_prefixed"),
+        path("<slug:program_prefix>/referred/<channel:channel>/", prefixed_referred_prompt_view,
+             name="referred_recovery_slash_prefixed"),
+        path("<slug:program_prefix>/referred/<channel:channel>", prefixed_referred_prompt_view,
+             name="referred_recovery_bare_prefixed"),
     ]

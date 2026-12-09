@@ -474,6 +474,110 @@ def handle_share_intent(
     return destination
 
 
+def referred_process_link(tenant, client_id: str) -> str:
+    """The "Complete online Process" link of the referred-person message (owner 2026-12-09).
+
+    With an ID: cascade `referred_wa_process_path` ({client_id} substituted; default
+    /r/wa/{client_id}/continue, so the referrer is credited via Zoho). Without: cascade
+    `referred_wa_process_path_no_id` (default /open/wa, nobody credited). A malformed
+    configured path falls back to the built-in default."""
+    from apps.config import preferences as pk
+
+    tenant_id = getattr(tenant, "id", None)
+    if client_id:
+        key, default = pk.REFERRED_WA_PROCESS_PATH, pk.REFERRED_WA_PROCESS_PATH_DEFAULT
+    else:
+        key, default = pk.REFERRED_WA_PROCESS_PATH_NO_ID, pk.REFERRED_WA_PROCESS_PATH_NO_ID_DEFAULT
+
+    def _clean(path: str) -> str:
+        path = (path or "").strip().replace("{client_id}", client_id or "")
+        ok = path.startswith("/") and "//" not in path and not any(c.isspace() for c in path)
+        return path if ok else ""
+
+    try:
+        path = _clean(str(resolve(key, tenant_id=tenant_id, default=default) or ""))
+    except Exception:
+        path = ""
+    path = path or _clean(default)
+    return f"https://{_public_host()}{_with_program_prefix(path, tenant)}"
+
+
+def referred_whatsapp_message(tenant, client_id: str, *, program=None) -> str:
+    """THE message /{prefix}/referred/wa/{id} pre-types: steps for someone the sender
+    already referred. Text is cascade `referred_wa_message`; the disclosure tail is
+    appended when the text lacks it (compliance, CLAUDE.md §4). An unrenderable
+    configured text falls back to the built-in default."""
+    from apps.config import preferences as pk
+
+    from .branding import brand_for_program, brand_for_tenant_id
+
+    tenant_id = getattr(tenant, "id", None)
+    program = program if program is not None else get_active_program(tenant)
+    brand = brand_for_program(program) if program is not None else brand_for_tenant_id(tenant_id)
+    fields = {"process_link": referred_process_link(tenant, client_id), "program_brand": brand}
+    try:
+        template = str(resolve(pk.REFERRED_WA_MESSAGE, tenant_id=tenant_id,
+                               default=pk.REFERRED_WA_MESSAGE_DEFAULT) or "")
+        template = template or pk.REFERRED_WA_MESSAGE_DEFAULT
+    except Exception:
+        template = pk.REFERRED_WA_MESSAGE_DEFAULT
+    try:
+        message = template.format(**fields)
+    except (KeyError, ValueError, IndexError):
+        logger.warning("referred WhatsApp template not renderable; using built-in default")
+        message = pk.REFERRED_WA_MESSAGE_DEFAULT.format(**fields)
+    anchor = onetap_whatsapp_disclosure(tenant_id)
+    return message if anchor in message else message + "\n\n" + anchor
+
+
+def handle_referred_share(*, tenant, channel: str, client_id: str, user_agent: str | None,
+                          raw_ip: str | None = None):
+    """Resolve /{prefix}/referred/{channel}/{client_id} (client_id already validated).
+    Only WhatsApp is served (Http404 otherwise). Records a PII-free share_intent flagged
+    `kind=referred`; a bot/preview hit builds the target but records nothing."""
+    if channel != "wa" or not is_share_channel_served(channel):
+        raise Http404(f"unsupported referred channel: {channel!r}")
+    program = get_active_program(tenant)
+    message = referred_whatsapp_message(tenant, client_id, program=program)
+    destination = _CHANNEL_TARGET_BUILDERS[channel](message, referred_process_link(tenant, client_id))
+    if is_bot_user_agent(user_agent):
+        return destination
+    referral = lazy_get_or_create_referral(tenant, program, client_id)
+    metadata = {"channel": normalize_share_channel(channel) or SHARE_CHANNEL_OTHER, "kind": "referred"}
+    transaction.on_commit(
+        lambda: record_visit_event(
+            tenant=tenant, event_type=vocab.SHARE_INTENT, source=vocab.SRC_WATI,
+            referral=referral, user_agent=user_agent, raw_ip=raw_ip, metadata=metadata,
+        )
+    )
+    return destination
+
+
+def handle_referred_without_id(*, tenant, channel: str, user_agent: str | None,
+                               raw_ip: str | None = None):
+    """The pop-up's "skip" on the referred link: same message, no-ID process link, nobody
+    credited, no referrer identity created (mirrors handle_share_without_id)."""
+    if channel != "wa" or not is_share_channel_served(channel):
+        raise Http404(f"unsupported referred channel: {channel!r}")
+    from .redirect_service import _get_or_create_partner_direct_referral
+
+    program = get_active_program(tenant)
+    message = referred_whatsapp_message(tenant, "", program=program)
+    destination = _CHANNEL_TARGET_BUILDERS[channel](message, referred_process_link(tenant, ""))
+    if is_bot_user_agent(user_agent):
+        return destination
+    referral = _get_or_create_partner_direct_referral(tenant, program)
+    metadata = {"channel": normalize_share_channel(channel) or SHARE_CHANNEL_OTHER,
+                "kind": "referred", "without_id": True}
+    transaction.on_commit(
+        lambda: record_visit_event(
+            tenant=tenant, event_type=vocab.SHARE_INTENT, source=vocab.SRC_WATI,
+            referral=referral, user_agent=user_agent, raw_ip=raw_ip, metadata=metadata,
+        )
+    )
+    return destination
+
+
 def is_share_channel_served(channel: str) -> bool:
     """True when /share/{channel}/... actually serves `channel` (same gate as below)."""
     return channel in SHARE_INTENT_CHANNELS and channel in _CHANNEL_TARGET_BUILDERS
