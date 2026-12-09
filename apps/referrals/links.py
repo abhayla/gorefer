@@ -46,6 +46,11 @@ def share_path(channel: str, client_id: str, *, tenant=None) -> str:
     return _prefixed(f"/share/{channel}/{client_id}", tenant)
 
 
+def referred_path(channel: str, client_id: str, *, tenant=None) -> str:
+    """`/{prefix}/referred/{channel}/{client_id}` — the referred-person share link."""
+    return _prefixed(f"/referred/{channel}/{client_id}", tenant)
+
+
 def partner_direct_path(*, tenant=None) -> str:
     """`/{prefix}/open` — or the bare `/open` without a prefix."""
     return _prefixed("/open", tenant)

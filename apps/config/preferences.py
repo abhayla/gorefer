@@ -815,6 +815,28 @@ SHARE_ONETAP_WA_OPEN_PATH = "share_onetap_wa_open_path"
 SHARE_ONETAP_WA_OPEN_PATH_DEFAULT = "/open/wa"
 SHARE_ONETAP_WA_DISCLOSURE_DEFAULT = "*Disclosures:*\n{url}"
 
+# "Referred person" WhatsApp link (owner 2026-12-09): /{prefix}/referred/wa/{client_id} —
+# a referrer sends account-opening steps to someone they already referred. Cascade keys
+# (rail E-6 / §6d) so the copy and both link shapes change without a deploy:
+#   * REFERRED_WA_MESSAGE — the text; {process_link} = the online-process link,
+#     {program_brand} = the brand. The disclosure tail is appended if absent.
+#   * REFERRED_WA_PROCESS_PATH — process link when the referrer's ID is known. {client_id} is
+#     replaced; the default /r/wa/{client_id}/continue lets Zoho credit the referrer.
+#   * REFERRED_WA_PROCESS_PATH_NO_ID — process link when no ID was given (nobody credited).
+REFERRED_WA_MESSAGE = "referred_wa_message"
+REFERRED_WA_MESSAGE_DEFAULT = (
+    "*Complete this 5 minute process to Open your Zerodha Demat Account*\n\n"
+    "*Watch this video - How-to-Open Zerodha Account video:*\nhttps://youtu.be/JFx9tzhBrjE\n\n"
+    "*Complete online Process*\n{process_link}\n\n"
+    "*Documents required:*\nPAN, Aadhaar-linked mobile number, bank details, "
+    "Cancelled Cheque or Passbook, Picture of your Signature, Mother's name\n\n"
+    "*For any questions, Call or WhatsApp on*\n7388882020"
+)
+REFERRED_WA_PROCESS_PATH = "referred_wa_process_path"
+REFERRED_WA_PROCESS_PATH_DEFAULT = "/r/wa/{client_id}/continue"
+REFERRED_WA_PROCESS_PATH_NO_ID = "referred_wa_process_path_no_id"
+REFERRED_WA_PROCESS_PATH_NO_ID_DEFAULT = "/open/wa"
+
 # --- WhatsApp notification routing (Tier 2, admin) ---------------------------------
 # Which of the three lead-time notifications actually go out (doc-08 A6 a/b/c).
 # Routing only: turning one OFF suppresses that recipient; it never changes WHAT is

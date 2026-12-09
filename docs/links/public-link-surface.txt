@@ -13,6 +13,9 @@
 /<slug:program_prefix>/r/<channel:channel>/<str:client_id>/continue
 /<slug:program_prefix>/r/<str:client_id>
 /<slug:program_prefix>/r/<str:client_id>/continue
+/<slug:program_prefix>/referred/<channel:channel>
+/<slug:program_prefix>/referred/<channel:channel>/
+/<slug:program_prefix>/referred/<channel:channel>/<str:client_id>
 /<slug:program_prefix>/share/<channel:channel>
 /<slug:program_prefix>/share/<channel:channel>/
 /<slug:program_prefix>/share/<channel:channel>/<str:client_id>
