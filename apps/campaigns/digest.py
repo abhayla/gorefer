@@ -74,6 +74,17 @@ from apps.config.preferences import (
     MESSAGING_DIGEST_TEMPLATE_EN_V2_DEFAULT,
     MESSAGING_DIGEST_TOP_IDS_CAP,
     MESSAGING_DIGEST_TOP_IDS_CAP_DEFAULT,
+    REPORT_DELIVERY_CHANNEL,
+    REPORT_DELIVERY_CHANNEL_DEFAULT,
+    REPORT_DELIVERY_CHANNEL_OFF,
+    REPORT_DELIVERY_CHANNEL_TELEGRAM,
+    REPORT_DELIVERY_CHANNELS,
+    REPORT_PAGE_URL,
+    REPORT_PAGE_URL_DEFAULT,
+    REPORT_TELEGRAM_BUTTON_LABEL,
+    REPORT_TELEGRAM_BUTTON_LABEL_DEFAULT,
+    REPORT_TELEGRAM_TITLE,
+    REPORT_TELEGRAM_TITLE_DEFAULT,
 )
 from apps.events import vocab
 from apps.events.bots import exclude_synthetic
@@ -323,6 +334,60 @@ def build_slots(
     ]
 
 
+def _report_channel(tenant_id: int | None) -> str:
+    value = str(
+        resolve(REPORT_DELIVERY_CHANNEL, tenant_id=tenant_id, default=REPORT_DELIVERY_CHANNEL_DEFAULT) or ""
+    ).strip().lower()
+    return value if value in REPORT_DELIVERY_CHANNELS else REPORT_DELIVERY_CHANNEL_DEFAULT
+
+
+def _text_key(key: str, default: str, tenant_id: int | None) -> str:
+    return str(resolve(key, tenant_id=tenant_id, default=default) or "").strip() or default
+
+
+def build_telegram_text(
+    day: date, zoho: dict, goref: dict, title: str = REPORT_TELEGRAM_TITLE_DEFAULT,
+) -> str:
+    """The owner-approved Telegram report (mock-up 2026-12-12, tab 1). Plain text, no
+    markup, so no value can break the message. Same numbers as the WhatsApp slots. Lines are
+    kept under ~36 characters so they do not wrap in a phone-width Telegram bubble."""
+    rate = f"{zoho['rate_pct']:.0f}%" if zoho["rate_pct"] is not None else "n/a"
+    top = (
+        f"{goref['top_referrer']} ({goref['top_referrer_count']} clicks)" if goref["top_referrer"] else "none"
+    )
+    return (
+        f"{title} \u2014 {day.strftime('%d %b %Y')}\n\n"
+        "Messaging\n"
+        f"Sent {zoho['referral_total']} \u00b7 Delivered {zoho['delivered']}\n"
+        f"Not delivered {zoho['not_delivered']} \u00b7 Rate {rate}\n"
+        f"Failed {zoho.get('failed', 0)} \u00b7 Capped {zoho['capped']} \u00b7 Invalid {zoho['invalid']}\n\n"
+        "Referral funnel\n"
+        f"Human clicks {goref['human_clicks']} \u00b7 Landing views {goref['landing_views']}\n"
+        f"Leads {goref['leads']} \u00b7 Accounts opened {goref['accounts']}\n"
+        f"Top referrer: {top}"
+    )
+
+
+def _run_telegram_digest(tenant, target_day: date) -> dict:
+    from apps.integrations import services as integration_services
+
+    tenant_id = tenant.id
+    zoho = zoho_queue_summary(tenant, target_day)
+    goref = goref_counts(tenant, target_day)
+    text = build_telegram_text(
+        target_day, zoho, goref, _text_key(REPORT_TELEGRAM_TITLE, REPORT_TELEGRAM_TITLE_DEFAULT, tenant_id)
+    )
+    result = integration_services.send_telegram_report(
+        text,
+        button_url=_text_key(REPORT_PAGE_URL, REPORT_PAGE_URL_DEFAULT, tenant_id),
+        button_label=_text_key(REPORT_TELEGRAM_BUTTON_LABEL, REPORT_TELEGRAM_BUTTON_LABEL_DEFAULT, tenant_id),
+    )
+    outcome = "sent" if result.get("ok") else "failed"
+    _emit_event(tenant, EVENT_KIND_DIGEST, outcome, {"date": target_day.isoformat(), "channel": "telegram"})
+    return {"skipped": False, "date": target_day.isoformat(), "channel": "telegram", "outcome": outcome,
+            "error": result.get("error", "")}
+
+
 # --------------------------------------------------------------------------- send + record
 
 
@@ -405,6 +470,11 @@ def run_digest_for_tenant(tenant, *, day: date | None = None) -> dict:
     """Compute + send the previous-IST-day digest to every configured recipient."""
     tenant_id = tenant.id
     target_day = day or (dj_timezone.now() + IST_OFFSET).date() - timedelta(days=1)
+    channel = _report_channel(tenant_id)
+    if channel == REPORT_DELIVERY_CHANNEL_OFF:
+        return {"skipped": True, "reason": "report delivery is off"}
+    if channel == REPORT_DELIVERY_CHANNEL_TELEGRAM:
+        return _run_telegram_digest(tenant, target_day)
     recipients = _digest_recipients(tenant_id)
     if not recipients:
         return {"skipped": True, "reason": "no digest recipients configured"}

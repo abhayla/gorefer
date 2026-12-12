@@ -1001,6 +1001,30 @@ MESSAGING_DIGEST_TEMPLATE_EN_DEFAULT = "gr_platform_gorefer_funnel_report_en_202
 MESSAGING_DIGEST_GREETING_NAME = "messaging_digest_greeting_name"
 MESSAGING_DIGEST_GREETING_NAME_DEFAULT = "Abhay"
 
+# Telegram report delivery (owner 2026-12-12, mock-up approved). `report_delivery_channel`
+# picks where the daily report goes: "whatsapp" (the template digest above, unchanged),
+# "telegram" (the approved plain-text report plus a button to the report page) or "off".
+# The default stays "whatsapp" so nothing changes until the owner flips it. The bot token
+# and chat id are server env (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID), never config.
+# URL, button label and title are cascade-only (rail E-6): the report address and the
+# words on the button can change without a deploy.
+REPORT_DELIVERY_CHANNEL = "report_delivery_channel"
+REPORT_DELIVERY_CHANNEL_WHATSAPP = "whatsapp"
+REPORT_DELIVERY_CHANNEL_TELEGRAM = "telegram"
+REPORT_DELIVERY_CHANNEL_OFF = "off"
+REPORT_DELIVERY_CHANNELS = (
+    REPORT_DELIVERY_CHANNEL_WHATSAPP,
+    REPORT_DELIVERY_CHANNEL_TELEGRAM,
+    REPORT_DELIVERY_CHANNEL_OFF,
+)
+REPORT_DELIVERY_CHANNEL_DEFAULT = REPORT_DELIVERY_CHANNEL_WHATSAPP
+REPORT_PAGE_URL = "report_page_url"
+REPORT_PAGE_URL_DEFAULT = "https://gorefer.in/admin-panel/report"
+REPORT_TELEGRAM_BUTTON_LABEL = "report_telegram_button_label"
+REPORT_TELEGRAM_BUTTON_LABEL_DEFAULT = "Open full report page"
+REPORT_TELEGRAM_TITLE = "report_telegram_title"
+REPORT_TELEGRAM_TITLE_DEFAULT = "GoRefer daily report \U0001F4CA"
+
 # T-link-tracking (owner 2026-11-27) — the link-report layout of the daily digest.
 # `messaging_digest_layout` picks the slot set: "v1" = the 15-slot funnel report (the
 # template above, unchanged), "v2" = the 21-slot link report sent with
@@ -1062,6 +1086,7 @@ FOLLOWUP_OPTOUT_KEYWORDS_HI_DEFAULT = ["बंद", "बंद करें"]
 MESSAGING_ENGINE_FIELDS = [
     (MESSAGING_DIGEST_SEND_HOUR_IST, "Digest send hour (IST)", "int", (0, 23)),
     (MESSAGING_DIGEST_RECIPIENTS, "Digest recipients (comma-separated numbers)", "text", None),
+    (REPORT_DELIVERY_CHANNEL, "Report delivery (whatsapp, telegram or off)", "text", None),
     (MESSAGING_DIGEST_ALERTS_ENABLED, "Alerts enabled", "bool", None),
     (MESSAGING_DIGEST_ALERT_FAILURE_RATIO_PCT, "Alert failure ratio (%)", "int", (0, 100)),
     (MESSAGING_DIGEST_ALERT_RECOVERY_HITS, "Alert recovery hits", "int", (0, 1000)),
@@ -1077,6 +1102,7 @@ _MESSAGING_ENGINE_DEFAULTS = {
     MESSAGING_DIGEST_ALERT_RECOVERY_HITS: MESSAGING_DIGEST_ALERT_RECOVERY_HITS_DEFAULT,
     MESSAGING_DIGEST_TEMPLATE_EN: MESSAGING_DIGEST_TEMPLATE_EN_DEFAULT,
     MESSAGING_DIGEST_GREETING_NAME: MESSAGING_DIGEST_GREETING_NAME_DEFAULT,
+    REPORT_DELIVERY_CHANNEL: REPORT_DELIVERY_CHANNEL_DEFAULT,
 }
 
 
