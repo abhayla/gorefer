@@ -215,9 +215,14 @@ WhatsApp message, mock-up, artifact or report is designed for, and checked at, m
 looked at). If a change has no visual surface (pure backend, docs), say "no visual surface".
 Same wording lives in the project instructions as rule 9.
 
-**What is enforced and what is not:** today this is a convention checked in review, like §6e;
-no CI rail tests it yet. A Playwright check (375px, no horizontal scroll on the key public
-pages) is proposed, not built.
+**What is enforced and what is not:** `tests/test_mobile_no_hscroll.py`, run by
+`.github/workflows/mobile-check.yml`, opens the public pages (`/`, a landing page, the Kite ID
+pop-ups, `/privacy`, `/d/pifs`, the share pages) in real Chromium at 360px and 375px on a local
+test server, and fails if any page is wider than the screen. It also checks `/open` and the
+one-tap share link stay redirects. It catches **only** sideways overflow on those pages: tap
+targets, font size, admin screens, emails and WhatsApp copy remain a review convention (like
+§6e). The workflow skips docs-only changes, as `ci.yml` does. Add new public pages to `PAGES`
+in the test.
 
 ---
 
