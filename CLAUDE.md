@@ -196,6 +196,31 @@ are skipping them, so the owner can stop you.
 
 ---
 
+## 3b. Mobile-first on every change (owner rule, 2026-12-12)
+
+> *"Whenever we are making any changes in this project, it should always be mobile friendly, because most of our viewers will check this from their mobile."* — owner, 2026-12-12
+
+Most viewers open GoRefer from a phone. **Every change to any page, admin screen, email,
+WhatsApp message, mock-up, artifact or report is designed for, and checked at, mobile width
+(~360–414px) first**; desktop is the second pass.
+
+- No horizontal scroll at 360px (the page, not just a table).
+- Tap targets at least 44×44px, with space between neighbours.
+- Text readable without zoom (body ≥16px; inputs ≥16px so iOS does not zoom on focus).
+- Tables stack into cards or scroll inside their own box, never widen the page.
+- WhatsApp/email copy: short lines, the key action visible without scrolling, links tappable.
+- Mock-ups (§3a step 3) and artifacts are reviewed at phone width before they are shown to the owner.
+
+**Say how mobile was checked** in the PR description (viewport width used, tool, what was
+looked at). If a change has no visual surface (pure backend, docs), say "no visual surface".
+Same wording lives in the project instructions as rule 9.
+
+**What is enforced and what is not:** today this is a convention checked in review, like §6e;
+no CI rail tests it yet. A Playwright check (375px, no horizontal scroll on the key public
+pages) is proposed, not built.
+
+---
+
 ## 4. Non-negotiable guardrails (the hard rules)
 
 **Tech stack (LOCKED — ADR-024)**
@@ -501,6 +526,7 @@ Reference `implementation/10-Claude-Code-Implementation-Guide.md` (§3 standards
 - WATI send tests assert on **terminal delivery status**, not HTTP 200.
 - **Any link change is reflected in the GoRefer Link Matrix artifact** and the link-surface snapshot is regenerated (§6g).
 - **No frozen shared link changes outcome** (`tests/test_frozen_links.py` green). Every new public link is added to `docs/links/frozen-links.json` in the same PR (§6h).
+- **Mobile-first (§3b):** any visual change was designed and checked at ~360–414px first, and the PR says how.
 - PR opened per mission with a summary, deferrals, and any surfaced inconsistency; README/docs updated for anything an operator must run.
 
 ---
