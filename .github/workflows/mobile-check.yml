@@ -1,0 +1,73 @@
+name: Mobile check
+
+# CLAUDE.md §3b (owner rule 2026-12-12): public pages must not scroll sideways on a phone.
+# Runs tests/test_mobile_no_hscroll.py in real Chromium at 360px and 375px against Django's
+# live TEST server (never prod). It lives in its own workflow so the main `test` job stays
+# free of browser installs. Same path filters as ci.yml: a docs-only change does not run it
+# (nothing visual changed), so it can never turn a docs PR red.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+
+concurrency:
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  mobile-no-hscroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gorefer
+          POSTGRES_PASSWORD: gorefer
+          POSTGRES_DB: gorefer
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gorefer"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_SECRET_KEY: ci-not-a-real-secret
+      DJANGO_DEBUG: "false"
+      DB_NAME: gorefer
+      DB_USER: gorefer
+      DB_PASSWORD: gorefer
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      TEST_DB_NAME: gorefer_test
+      # Prod has the share routes on; mount them so their pages are checked too.
+      ENABLE_SHARE_INTENT: "true"
+      # Missing Playwright must FAIL here, not skip.
+      MOBILE_CHECK_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install "playwright>=1.40"
+
+      - name: Install Chromium
+        run: playwright install --with-deps chromium
+
+      - name: No sideways scroll at 360px / 375px
+        run: python -m pytest tests/test_mobile_no_hscroll.py -q -p no:cacheprovider
