@@ -349,7 +349,8 @@ def build_telegram_text(
     day: date, zoho: dict, goref: dict, title: str = REPORT_TELEGRAM_TITLE_DEFAULT,
 ) -> str:
     """The owner-approved Telegram report (mock-up 2026-12-12, tab 1). Plain text, no
-    markup, so no value can break the message. Same numbers as the WhatsApp slots."""
+    markup, so no value can break the message. Same numbers as the WhatsApp slots. Lines are
+    kept under ~36 characters so they do not wrap in a phone-width Telegram bubble."""
     rate = f"{zoho['rate_pct']:.0f}%" if zoho["rate_pct"] is not None else "n/a"
     top = (
         f"{goref['top_referrer']} ({goref['top_referrer_count']} clicks)" if goref["top_referrer"] else "none"
@@ -357,7 +358,7 @@ def build_telegram_text(
     return (
         f"{title} \u2014 {day.strftime('%d %b %Y')}\n\n"
         "Messaging\n"
-        f"Sent {zoho['referral_total']} \u00b7 Delivered {zoho['delivered']} \u00b7 "
+        f"Sent {zoho['referral_total']} \u00b7 Delivered {zoho['delivered']}\n"
         f"Not delivered {zoho['not_delivered']} \u00b7 Rate {rate}\n"
         f"Failed {zoho.get('failed', 0)} \u00b7 Capped {zoho['capped']} \u00b7 Invalid {zoho['invalid']}\n\n"
         "Referral funnel\n"

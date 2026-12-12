@@ -91,7 +91,8 @@ def test_telegram_channel_sends_approved_text_and_button(tenant, monkeypatch):
     (text, url, label), = calls
     assert text.startswith("GoRefer daily report")
     assert "11 Dec 2026" in text
-    assert "Sent 40 · Delivered 31 · Not delivered 9" in text
+    assert "Sent 40 · Delivered 31\nNot delivered 9 · Rate 78%" in text
+    assert max(len(line) for line in text.splitlines()) <= 38  # no wrap in a phone bubble
     assert "Messaging" in text and "Referral funnel" in text and "Top referrer: none" in text
     assert url == "https://gorefer.in/admin-panel/report"
     assert label == "Open full report page"
