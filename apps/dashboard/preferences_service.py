@@ -580,6 +580,15 @@ def _save_messaging_engine(tenant_id, data, *, user=None) -> list[str]:
                 )
                 continue
             set_tenant(key, raw, tenant_id=tenant_id, user=user)
+        elif key == prefkeys.REPORT_DELIVERY_CHANNEL:
+            raw = str(data.get(key) or "").strip().lower()
+            if raw not in prefkeys.REPORT_DELIVERY_CHANNELS:
+                notices.append(
+                    f"“{label}” must be one of: {', '.join(prefkeys.REPORT_DELIVERY_CHANNELS)}"
+                    " — kept the previous value."
+                )
+                continue
+            set_tenant(key, raw, tenant_id=tenant_id, user=user)
         else:  # text
             set_tenant(key, (data.get(key) or "").strip(), tenant_id=tenant_id, user=user)
     return notices

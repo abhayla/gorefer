@@ -18,6 +18,7 @@ __all__ = [
     "ingest_conversion",
     "observe_zoho_upsert_action",
     "enqueue_referrer_congrats",
+    "send_telegram_report",
     "MAX_SYNC_ATTEMPTS",
 ]
 
@@ -119,3 +120,8 @@ def observe_zoho_upsert_action(sink: dict):
         zoho_tasks.get_zoho_adapter = original
 
 
+def send_telegram_report(text: str, *, button_url: str = "", button_label: str = "") -> dict:
+    """Send the daily report to the configured Telegram chat. See `telegram.client`."""
+    from apps.integrations.telegram.client import send_message
+
+    return send_message(text, button_url=button_url, button_label=button_label)
